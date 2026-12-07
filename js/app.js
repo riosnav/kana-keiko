@@ -2022,6 +2022,7 @@ function renderExploreMode(main) {
     <div class="info-block">
       <div class="ib-label">${t('exploreMnem')}</div>
       <div>${loc(sel.mnem)}</div>
+      ${currentLang === 'es' && sel.mnemClassic ? `<div class="ib-classic"><span>${t('exploreMnemClassic')}</span> ${sel.mnemClassic}</div>` : ''}
     </div>
     <div class="info-block">
       <div class="ib-label">${t('explorePron')}</div>
