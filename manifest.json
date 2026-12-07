@@ -1,0 +1,24 @@
+{
+  "name": "Kana Keiko — ひらがな・カタカナ稽古",
+  "short_name": "Kana Keiko",
+  "description": "Learn Japanese Hiragana and Katakana with interactive charts, real words, native audio, and touch/Apple Pencil handwriting practice.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F6F2EA",
+  "theme_color": "#F6F2EA",
+  "icons": [
+    {
+      "src": "icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

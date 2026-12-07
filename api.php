@@ -1,0 +1,121 @@
+<?php
+/**
+ * Kana Keiko - Synology Web Station state sync endpoint
+ * Stores learning progress in ./data/kana_progress.json with exclusive locking.
+ * Compatible with PHP 7.4+ and PHP 8.x.
+ */
+declare(strict_types=1);
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('X-KanaKeiko-Sync: php');
+
+$dataDir = __DIR__ . DIRECTORY_SEPARATOR . 'data';
+if (!is_dir($dataDir)) {
+    @mkdir($dataDir, 0775, true);
+}
+
+$stateFile = is_dir($dataDir) && is_writable($dataDir)
+    ? $dataDir . DIRECTORY_SEPARATOR . 'kana_progress.json'
+    : __DIR__ . DIRECTORY_SEPARATOR . 'kana_progress.json';
+
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+if ($method === 'GET') {
+    if (!is_file($stateFile)) {
+        echo '{}';
+        exit;
+    }
+    $fp = @fopen($stateFile, 'rb');
+    if ($fp === false) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Cannot read state file']);
+        exit;
+    }
+    flock($fp, LOCK_SH);
+    $content = stream_get_contents($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+
+    if ($content === false || trim($content) === '') {
+        echo '{}';
+        exit;
+    }
+    echo $content;
+    exit;
+}
+
+if ($method === 'POST') {
+    $raw = file_get_contents('php://input');
+    if ($raw === false || trim($raw) === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Empty payload']);
+        exit;
+    }
+    if (strlen($raw) > 1048576) { // 1 MB safety limit
+        http_response_code(413);
+        echo json_encode(['ok' => false, 'error' => 'Payload too large']);
+        exit;
+    }
+
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Invalid JSON']);
+        exit;
+    }
+
+    $targetDir = dirname($stateFile);
+    if (!is_writable($targetDir)) {
+        http_response_code(500);
+        echo json_encode([
+            'ok' => false,
+            'error' => 'La carpeta data/ no tiene permisos de escritura para el usuario http de Synology.'
+        ]);
+        exit;
+    }
+
+    // Preserve server timestamp if client didn't send one
+    if (!isset($decoded['updatedAt']) || !is_numeric($decoded['updatedAt'])) {
+        $decoded['updatedAt'] = (int) round(microtime(true) * 1000);
+    }
+
+    $encoded = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+    if ($encoded === false) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'JSON encode failed']);
+        exit;
+    }
+
+    $lockFile = $stateFile . '.lock';
+    $lockFp = @fopen($lockFile, 'cb');
+    if ($lockFp !== false) {
+        flock($lockFp, LOCK_EX);
+    }
+
+    $tmpFile = $stateFile . '.tmp.' . getmypid();
+    $written = @file_put_contents($tmpFile, $encoded, LOCK_EX);
+    $ok = ($written !== false) && @rename($tmpFile, $stateFile);
+    if (!$ok) {
+        @unlink($tmpFile);
+        // Fallback direct write
+        $ok = (@file_put_contents($stateFile, $encoded, LOCK_EX) !== false);
+    }
+
+    if ($lockFp !== false) {
+        flock($lockFp, LOCK_UN);
+        fclose($lockFp);
+    }
+
+    if (!$ok) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Failed to persist state file']);
+        exit;
+    }
+
+    echo json_encode(['ok' => true, 'updatedAt' => $decoded['updatedAt']]);
+    exit;
+}
+
+http_response_code(405);
+echo json_encode(['ok' => false, 'error' => 'Method not allowed']);

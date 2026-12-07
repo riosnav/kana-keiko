@@ -1,0 +1,14 @@
+# User progress & runtime lock/temp files (never commit personal progress!)
+data/kana_progress.json
+data/*.json
+data/*.lock
+data/*.tmp*
+kana_progress.json
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+__pycache__/
+*.pyc
+.vscode/
