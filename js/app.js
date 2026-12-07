@@ -136,19 +136,25 @@ function getStateEndpoint() {
 
 function updateSyncBadge() {
   const b = document.getElementById('syncBadge');
+  const desc = document.getElementById('syncPopoverDesc');
   if (!b) return;
+  b.classList.remove('hidden');
   if (syncMode === 'desktop') {
-    b.classList.add('hidden');
+    b.classList.add('ok');
+    b.textContent = t('syncDesktop');
+    b.title = t('syncDesktopTitle');
+    if (desc) desc.textContent = t('syncDesktopTitle');
   } else if (syncMode === 'php') {
-    b.classList.remove('hidden');
     b.classList.add('ok');
     b.textContent = t('syncServer');
     b.title = t('syncServerTitle');
+    if (desc) desc.textContent = t('syncServerTitle');
   } else {
-    b.classList.remove('hidden');
     b.classList.remove('ok');
     b.textContent = t('syncLocal');
-    b.title = syncMode === 'file' ? t('syncFileTitle') : t('syncLocalTitle');
+    const info = syncMode === 'file' ? t('syncFileTitle') : t('syncLocalTitle');
+    b.title = info;
+    if (desc) desc.textContent = info;
   }
 }
 
@@ -2293,17 +2299,13 @@ document.querySelectorAll('#subsetTabs button').forEach(b => {
   b.onclick = () => { session.modalTab = b.dataset.cat; renderSubsetModalBody(); };
 });
 
-document.getElementById('btnExportProgress').onclick = exportProgressJson;
-document.getElementById('btnImportProgress').onclick = () => {
+function triggerImportFile() {
   const inp = document.getElementById('importFileInput');
   inp.value = '';
   inp.click();
-};
-document.getElementById('importFileInput').onchange = (e) => {
-  if (e.target.files && e.target.files[0]) importProgressJson(e.target.files[0]);
-};
+}
 
-document.getElementById('btnResetProgress').onclick = () => {
+function handleResetProgress() {
   if (confirm(t('confirmReset'))) {
     state.stats = {};
     state.bestStreak = 0;
@@ -2312,9 +2314,44 @@ document.getElementById('btnResetProgress').onclick = () => {
     session.total = 0;
     updateStatsBar();
     scheduleSave();
-    renderSubsetModalBody();
+    flushSaveNow();
+    if (modalEl.classList.contains('open')) renderSubsetModalBody();
+    renderMode();
   }
+}
+
+function closeSyncPopover() {
+  const pop = document.getElementById('syncPopover');
+  const btn = document.getElementById('syncBadge');
+  if (pop) pop.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+document.getElementById('syncBadge').onclick = (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById('syncPopover');
+  const btn = document.getElementById('syncBadge');
+  const willOpen = pop.classList.contains('hidden');
+  pop.classList.toggle('hidden', !willOpen);
+  btn.setAttribute('aria-expanded', String(willOpen));
 };
+
+document.addEventListener('click', (e) => {
+  const wrap = document.getElementById('syncMenuWrap');
+  if (wrap && !wrap.contains(e.target)) closeSyncPopover();
+});
+
+document.getElementById('btnPopExport').onclick = () => { closeSyncPopover(); exportProgressJson(); };
+document.getElementById('btnPopImport').onclick = () => { closeSyncPopover(); triggerImportFile(); };
+document.getElementById('btnPopReset').onclick = () => { closeSyncPopover(); handleResetProgress(); };
+
+document.getElementById('btnExportProgress').onclick = exportProgressJson;
+document.getElementById('btnImportProgress').onclick = triggerImportFile;
+document.getElementById('importFileInput').onchange = (e) => {
+  if (e.target.files && e.target.files[0]) importProgressJson(e.target.files[0]);
+};
+
+document.getElementById('btnResetProgress').onclick = handleResetProgress;
 
 document.getElementById('btnToggleMobileSettings').onclick = () => {
   const panel = document.getElementById('settingsInline');
@@ -2402,6 +2439,7 @@ let quickTypeBuf = '';
 let quickTypeTimer = null;
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSyncPopover();
   if (modalEl.classList.contains('open')) {
     if (e.key === 'Escape') closeSubsetModal();
     return;

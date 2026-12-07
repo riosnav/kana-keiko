@@ -68,7 +68,15 @@
     <div class="stat-item" id="statItemMastered">⭐<span class="stat-lbl" data-i18n="statMastered"> Mastered:</span> <strong class="stat-success" id="statMastered">0 / 15</strong></div>
   </div>
   <div class="stats-group">
-    <span class="sync-badge hidden" id="syncBadge">💾 Local</span>
+    <div class="sync-menu-wrap" id="syncMenuWrap">
+      <button type="button" class="sync-badge" id="syncBadge" aria-haspopup="true" aria-expanded="false">💾 Local</button>
+      <div class="sync-popover hidden" id="syncPopover" role="menu">
+        <div class="sync-pop-desc" id="syncPopoverDesc">Saved locally in this browser.</div>
+        <button type="button" class="sync-pop-item" id="btnPopExport" data-i18n="btnExport">⬇️ Export JSON</button>
+        <button type="button" class="sync-pop-item" id="btnPopImport" data-i18n="btnImport">⬆️ Import JSON</button>
+        <button type="button" class="sync-pop-item danger" id="btnPopReset" data-i18n="btnReset">↺ Reset progress</button>
+      </div>
+    </div>
     <button class="toggle-chip on" id="btnSmartReview">🧠 Smart review: ON</button>
   </div>
 </div>
