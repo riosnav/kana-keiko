@@ -115,6 +115,10 @@ Adding a new language requires zero build tools:
 - **Source Code**: Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
 - **Audio Recordings (`audio/*.mp3`)**: Sourced from the [`arsalan-anwari/kana-sounds`](https://huggingface.co/datasets/arsalan-anwari/kana-sounds) dataset on Hugging Face (originally recorded by **FUN Japanese Learning** for *Kana Trainer*), licensed under **Creative Commons Attribution 4.0 International (CC BY 4.0)**. See [audio/CREDITS.txt](audio/CREDITS.txt) for details and filename mappings.
 
+### Warranty Disclaimer
+
+This software is provided **"as is"** in the hope that it will be useful, **without any warranty of any kind**, either expressed or implied, including, without limitation, the implied warranties of merchantability or fitness for a particular purpose. The authors and contributors assume no responsibility or liability for any errors, omissions, data loss, security issues, or damages arising from the use or self-hosting of this software. See the [GNU General Public License v3.0](LICENSE) for full details.
+
 ---
 
 ## AI Development Disclaimer
