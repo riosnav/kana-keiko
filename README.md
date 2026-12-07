@@ -1,5 +1,7 @@
 # Kana Keiko — ひらがな・カタカナ稽古
 
+**Live Demo:** https://riosnav.github.io/kana-keiko/
+
 A lightweight, zero-dependency web application for learning Japanese **Hiragana** and **Katakana** (all 208 characters: Gojūon, Dakuten/Handakuten, and Yōon).
 
 Runs anywhere — open `index.html` directly from your computer, run it in a local desktop window with Python, host it statically on GitHub Pages, or self-host it on a NAS (such as Synology Web Station) for automatic cross-device progress sync across **iPhone, iPad (with Apple Pencil), and desktop**.
