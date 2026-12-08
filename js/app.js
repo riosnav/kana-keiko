@@ -651,19 +651,41 @@ function pickNextKana() {
   if (pool.length === 0) return HIRAGANA_DATA[0];
   if (pool.length === 1) return pool[0];
 
-  const avoidCount = Math.min(Math.floor(pool.length / 2), 3);
-  const recentSet = new Set(session.recentIds.slice(-avoidCount));
-  let candidates = pool.filter(k => !recentSet.has(k.id));
-  if (candidates.length === 0) candidates = pool;
-
   let chosen;
   if (state.settings.smartReview) {
+    // Adaptive cooldown: mastered characters wait longer before repeating, while weak ones can return sooner
+    const avoidDom = Math.min(Math.floor(pool.length * 0.45), 11);
+    const avoidWeak = Math.min(Math.floor(pool.length / 3), 4);
+    const recentDomSet = new Set(avoidDom > 0 ? session.recentIds.slice(-avoidDom) : []);
+    const recentWeakSet = new Set(avoidWeak > 0 ? session.recentIds.slice(-avoidWeak) : []);
+
+    let candidates = pool.filter(k => {
+      const st = getKanaStat(k.id);
+      return st.mastery < 60 ? !recentWeakSet.has(k.id) : !recentDomSet.has(k.id);
+    });
+    if (candidates.length === 0) {
+      candidates = pool.filter(k => !recentWeakSet.has(k.id));
+    }
+    if (candidates.length === 0) candidates = pool;
+
+    // Recency rank across the active pool using lastSeen (random tie-break for unseen characters)
+    const ranked = pool
+      .map(k => ({ id: k.id, seen: getKanaStat(k.id).lastSeen || 0, tie: Math.random() }))
+      .sort((a, b) => (a.seen - b.seen) || (a.tie - b.tie));
+    const denom = Math.max(1, pool.length - 1);
+    const stalenessRank = {};
+    ranked.forEach((entry, idx) => {
+      stalenessRank[entry.id] = 1 - (idx / denom); // 1.0 = oldest / unseen, 0.0 = most recent
+    });
+
     const weights = candidates.map(k => {
       const st = getKanaStat(k.id);
       const base = Math.max(12, 115 - st.mastery);
       const errBoost = st.bad > st.ok ? 35 : 0;
       const unseenBoost = (st.ok + st.bad === 0) ? 20 : 0;
-      return base + errBoost + unseenBoost;
+      const rank = stalenessRank[k.id] ?? 0.5;
+      const stalenessFactor = 0.15 + 3.85 * (rank * rank * rank);
+      return (base + errBoost + unseenBoost) * stalenessFactor;
     });
     const sum = weights.reduce((a, b) => a + b, 0);
     let r = Math.random() * sum;
@@ -673,11 +695,15 @@ function pickNextKana() {
       if (r <= 0) { chosen = candidates[i]; break; }
     }
   } else {
+    const avoidCount = Math.min(Math.floor(pool.length / 3), 5);
+    const recentSet = new Set(avoidCount > 0 ? session.recentIds.slice(-avoidCount) : []);
+    let candidates = pool.filter(k => !recentSet.has(k.id));
+    if (candidates.length === 0) candidates = pool;
     chosen = candidates[Math.floor(Math.random() * candidates.length)];
   }
 
   session.recentIds.push(chosen.id);
-  if (session.recentIds.length > 10) session.recentIds.shift();
+  if (session.recentIds.length > 30) session.recentIds.shift();
   session.randomFontForTurn = Math.random() < 0.5 ? 'sans' : 'serif';
   return chosen;
 }
@@ -1039,7 +1065,7 @@ function renderRomajiTableMode(main) {
     if (picked.baseId === item.baseId) {
       session.answered = true;
       const firstTry = session.wrongThisTurn.size === 0 && !session.revealedAnswer;
-      recordResult(item.id, firstTry);
+      if (firstTry) recordResult(item.id, true);
       playSfx('ok');
       if (state.settings.autoAudio) speakKana(item);
 
@@ -1164,7 +1190,7 @@ function renderKanaTableMode(main) {
     if (picked.id === item.id) {
       session.answered = true;
       const firstTry = session.wrongThisTurn.size === 0 && !session.revealedAnswer;
-      recordResult(item.id, firstTry);
+      if (firstTry) recordResult(item.id, true);
       playSfx('ok');
       if (state.settings.autoAudio) speakKana(item);
 
@@ -1327,7 +1353,7 @@ function renderTypingMode(main) {
       if (!val) return;
       if (item.alt.includes(val)) {
         session.answered = true;
-        recordResult(item.id, !session.revealedAnswer && session.wrongThisTurn.size === 0);
+        if (!session.revealedAnswer && session.wrongThisTurn.size === 0) recordResult(item.id, true);
         playSfx('ok');
         if (state.settings.autoAudio) speakKana(item);
         inp.classList.add('ok');
@@ -1587,7 +1613,7 @@ function renderListenMode(main) {
     const isMatch = picked.id === item.id || picked.r === item.r;
     if (isMatch) {
       session.answered = true;
-      recordResult(item.id, session.wrongThisTurn.size === 0 && !session.revealedAnswer);
+      if (session.wrongThisTurn.size === 0 && !session.revealedAnswer) recordResult(item.id, true);
       playSfx('ok');
       btnEl.classList.remove('state-reveal');
       btnEl.classList.add('state-correct');
