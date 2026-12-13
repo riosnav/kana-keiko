@@ -80,6 +80,37 @@ If you want automatic progress synchronization between your **iPhone, iPad, and 
 
 ---
 
+## Japanese Word Audio (TTS Setup)
+
+- **Single characters** always use the **104 bundled native MP3 clips** in `audio/` (they work 100% offline and even on iOS with Silent Mode enabled).
+- **Full Japanese words** (*Typing → Real words* and *Explore* example words) use your browser/OS Japanese Text-to-Speech (`ja-JP`) voice for natural word intonation. If no `ja-JP` voice is installed or TTS is blocked, Kana Keiko automatically falls back to stitching the bundled native MP3 syllables together.
+
+For the most natural word pronunciation, enable a Japanese TTS voice on your device:
+
+### Windows 11 / 10
+- **Windows 11**: Open **Settings → Time & language → Language & region → Add a language**, search for **Japanese (日本語)**, and make sure **Text-to-speech** is checked *(you do not need to set Japanese as your display language)*.
+- **Windows 10**: Open **Settings → Time & language → Speech → Manage voices → Add voices** and install **Japanese** (*Microsoft Haruka / Ayumi / Ichiro*).
+- **Browser note**: **Microsoft Edge** includes online neural Japanese voices (*Microsoft Nanami / Keita*) out of the box when connected to the Internet. **Chrome, Brave, and Firefox** rely on the Windows Japanese speech pack installed above.
+- **Restart your browser completely** after installation so it detects the new voice.
+
+### macOS
+- Open **System Settings → Accessibility → Spoken Content → System Voice → Manage Voices…**, search for **Japanese**, and download **Kyoko (Enhanced)** or **Hattori**. Restart your browser afterwards.
+
+### iOS / iPadOS
+- Open **Settings → Accessibility → Spoken Content** *(or **Read & Speak** on newer iOS versions)* **→ Voices → Japanese** and download **Kyoko (Enhanced)** or **Hattori** for clearer pronunciation than the compact default voice.
+
+> **iOS Silent Mode Note**: Due to a WebKit limitation on iOS/iPadOS, Safari and Home Screen PWAs mute `window.speechSynthesis` whenever **Silent Mode** (the physical ring/silent switch or Action Button silent state) is enabled — even though single-character MP3s still play. To hear spoken words through the speaker on iPhone/iPad, **turn off Silent Mode** (you can enable **Do Not Disturb** or a **Focus** mode to keep calls/notifications silent without muting Kyoko) or use **headphones/AirPods**, which play TTS regardless of the silent switch.
+
+### Android
+- Open **Settings → System → Languages & input → Text-to-speech output** (or search *Text-to-speech* in Settings), choose **Speech Recognition & Synthesis from Google**, open its settings gear → **Install voice data**, and download **Japanese**.
+
+### Linux
+- Most distributions do not ship a Japanese TTS voice by default. **Chrome** may provide the online *Google 日本語* voice when connected; offline browsers rely on `speech-dispatcher` with a Japanese-capable synthesizer. Without a `ja-JP` voice installed, Kana Keiko will automatically use its bundled MP3 fallback.
+
+**How to verify**: Open **Settings (⚙️)** in Kana Keiko's top bar. If your browser detects at least one Japanese voice, a **`Voice: ...`** selector (e.g., `Voice: Haruka`, `Voice: Nanami`, or `Voice: Kyoko`) will appear automatically.
+
+---
+
 ## Project Structure
 
 ```text
