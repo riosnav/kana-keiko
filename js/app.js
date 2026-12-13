@@ -93,6 +93,8 @@ const state = {
     dimUnselected: true,
     kanaTableStyle: 'table',
     typingSubmode: 'char',
+    wordsDifficulty: 'all',
+    wordsAutoAdvance: true,
     listenStyle: 'table',
     listenSlow: false,
     drawGhost: true,
@@ -107,6 +109,7 @@ const session = {
   current: null,
   currentWord: null,
   recentIds: [],
+  recentWords: [],
   wrongThisTurn: new Set(),
   answered: false,
   revealedAnswer: false,
@@ -708,29 +711,53 @@ function pickNextKana() {
   return chosen;
 }
 
-function getAvailableWords() {
+function wordMatchesDifficulty(word, diff) {
+  const len = word.ids.length;
+  if (diff === 'easy') return len <= 2;
+  if (diff === 'medium') return len === 3;
+  if (diff === 'hard') return len >= 4;
+  return true;
+}
+
+function getWordKey(word) {
+  return word.script + ':' + word.ids.join(',') + (word.longAfter ? ':' + word.longAfter.join(',') : '');
+}
+
+function getAvailableWords(diff = 'all') {
   const list = [];
   if (state.script === 'hiragana' || state.script === 'mixed') {
     for (const w of HIRAGANA_WORDS) {
-      if (w.ids.every(id => state.selected.has(id))) list.push(w);
+      if (w.ids.every(id => state.selected.has(id)) && wordMatchesDifficulty(w, diff)) list.push(w);
     }
   }
   if (state.script === 'katakana' || state.script === 'mixed') {
     for (const w of KATAKANA_WORDS) {
-      if (getRequiredWordKanaIds(w).every(id => state.selectedKatakana.has(id))) list.push(w);
+      if (getRequiredWordKanaIds(w).every(id => state.selectedKatakana.has(id)) && wordMatchesDifficulty(w, diff)) list.push(w);
     }
   }
   return list;
 }
 
 function pickNextWord() {
-  const words = getAvailableWords();
+  const diff = state.settings.wordsDifficulty || 'all';
+  const words = getAvailableWords(diff);
   if (words.length === 0) return null;
-  let candidates = words;
-  if (words.length > 1 && session.currentWord) {
-    candidates = words.filter(w => w.ids.join(',') !== session.currentWord.ids.join(','));
+
+  const avoidCount = Math.min(Math.floor(words.length * 0.4), 12);
+  const recentSet = new Set(avoidCount > 0 ? session.recentWords.slice(-avoidCount) : []);
+  if (session.currentWord) recentSet.add(getWordKey(session.currentWord));
+
+  let candidates = words.filter(w => !recentSet.has(getWordKey(w)));
+  if (candidates.length === 0 && words.length > 1 && session.currentWord) {
+    const curKey = getWordKey(session.currentWord);
+    candidates = words.filter(w => getWordKey(w) !== curKey);
   }
+  if (candidates.length === 0) candidates = words;
+
   const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  session.recentWords.push(getWordKey(chosen));
+  if (session.recentWords.length > 30) session.recentWords.shift();
+
   const tokens = buildWordTokens(chosen);
   return {
     ...chosen,
@@ -1350,12 +1377,16 @@ function renderTypingMode(main) {
     const checkInput = (fromEnter) => {
       if (session.answered) return;
       const val = inp.value.trim().toLowerCase();
-      if (!val) return;
+      if (!val) {
+        inp.classList.remove('err', 'err-shake');
+        return;
+      }
       if (item.alt.includes(val)) {
         session.answered = true;
         if (!session.revealedAnswer && session.wrongThisTurn.size === 0) recordResult(item.id, true);
         playSfx('ok');
         if (state.settings.autoAudio) speakKana(item);
+        inp.classList.remove('err', 'err-shake');
         inp.classList.add('ok');
         card.classList.add('flash-correct');
         fb.className = 'feedback-box ok';
@@ -1369,12 +1400,14 @@ function renderTypingMode(main) {
             if (session.wrongThisTurn.size === 1 && !session.revealedAnswer) recordResult(item.id, false);
           }
           playSfx('err');
-          inp.classList.remove('err');
+          inp.classList.remove('err-shake');
           void inp.offsetWidth;
-          inp.classList.add('err');
+          inp.classList.add('err', 'err-shake');
           fb.className = 'feedback-box err';
           fb.innerHTML = `<div class="feedback-title">${t('typingWrongPrefix', { v: val })}</div><div class="feedback-sub">${t('romajiHintSub', { m: loc(item.mnem) })}</div>`;
           if (fromEnter) inp.select();
+        } else {
+          inp.classList.remove('err', 'err-shake');
         }
       }
     };
@@ -1413,8 +1446,45 @@ function renderTypingMode(main) {
       return;
     }
 
+    const diff = state.settings.wordsDifficulty || 'all';
+    const easyWords = availWords.filter(w => wordMatchesDifficulty(w, 'easy'));
+    const medWords = availWords.filter(w => wordMatchesDifficulty(w, 'medium'));
+    const hardWords = availWords.filter(w => wordMatchesDifficulty(w, 'hard'));
+    const filteredWords = diff === 'all' ? availWords : availWords.filter(w => wordMatchesDifficulty(w, diff));
+
+    const diffBar = document.createElement('div');
+    diffBar.className = 'segmented word-diff-bar';
+    diffBar.innerHTML = `
+      <button class="${diff === 'all' ? 'active' : ''}" data-diff="all">${t('wordsDiffAll', { n: availWords.length })}</button>
+      <button class="${diff === 'easy' ? 'active' : ''}" data-diff="easy" ${easyWords.length === 0 ? 'disabled' : ''}>${t('wordsDiffEasy', { n: easyWords.length })}</button>
+      <button class="${diff === 'medium' ? 'active' : ''}" data-diff="medium" ${medWords.length === 0 ? 'disabled' : ''}>${t('wordsDiffMedium', { n: medWords.length })}</button>
+      <button class="${diff === 'hard' ? 'active' : ''}" data-diff="hard" ${hardWords.length === 0 ? 'disabled' : ''}>${t('wordsDiffHard', { n: hardWords.length })}</button>
+    `;
+    diffBar.querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        if (b.disabled) return;
+        state.settings.wordsDifficulty = b.dataset.diff;
+        scheduleSave();
+        session.currentWord = pickNextWord();
+        startTurn(true);
+      };
+    });
+    stage.appendChild(diffBar);
+
+    if (filteredWords.length === 0) {
+      const box = document.createElement('div');
+      box.className = 'feedback-box hint';
+      box.style.maxWidth = '480px';
+      box.style.textAlign = 'center';
+      box.innerHTML = `<div class="feedback-title">${t('wordsDiffEmptyTitle')}</div><div class="feedback-sub">${t('wordsDiffEmptySub')}</div>`;
+      stage.appendChild(box);
+      main.appendChild(stage);
+      return;
+    }
+
     const wordValid = session.currentWord
       && (state.script === 'mixed' || session.currentWord.script === state.script)
+      && wordMatchesDifficulty(session.currentWord, diff)
       && getRequiredWordKanaIds(session.currentWord).every(id => getSelectedSetForScript(session.currentWord.script).has(id));
     if (!wordValid) session.currentWord = pickNextWord();
     const word = session.currentWord;
@@ -1462,9 +1532,20 @@ function renderTypingMode(main) {
     acts.innerHTML = `
       <button class="btn" id="btnWordSpeak">${t('btnListenWord')}</button>
       <button class="btn" id="btnWordReveal">${t('btnReveal')}</button>
-      <button class="btn sm" id="btnWordSkip">${t('btnSkipWord')}</button>
+      <button class="btn" id="btnWordSkip">${t('btnSkipWord')}</button>
+      <label class="btn auto-adv-label" for="chkWordsAutoAdvance" title="${t('wordsAutoAdvTitle')}">
+        <input type="checkbox" id="chkWordsAutoAdvance" ${state.settings.wordsAutoAdvance ? 'checked' : ''}>
+        <span>${t('wordsAutoAdvLabel')}</span>
+      </label>
     `;
     stage.appendChild(acts);
+
+    const advanceToNextWord = () => {
+      clearTimeout(session.pendingTimer);
+      session.pendingTimer = null;
+      session.currentWord = pickNextWord();
+      startTurn(true);
+    };
 
     function matchWordProgress(raw) {
       const clean = raw.toLowerCase().replace(/\s+/g, '');
@@ -1520,19 +1601,32 @@ function renderTypingMode(main) {
         getRequiredWordKanaIds(word).forEach(id => recordResult(id, !session.revealedAnswer));
         playSfx('ok');
         if (state.settings.autoAudio) speakJapanese(word.kanaStr);
+        inp.classList.remove('err', 'err-shake');
         inp.classList.add('ok');
         fb.className = 'feedback-box ok';
         fb.innerHTML = `
           <div class="feedback-title">✓ ${word.kanaStr} (${word.romajiStr}) = "${loc(word.m)}"</div>
-          <div class="feedback-sub">${t('wordsOkSub')}</div>
+          <div class="feedback-sub">${state.settings.wordsAutoAdvance ? t('wordsOkSub') : t('wordsOkManualSub')}</div>
         `;
-        session.pendingTimer = setTimeout(() => {
-          session.currentWord = pickNextWord();
-          startTurn(true);
-        }, 1450);
+        if (state.settings.wordsAutoAdvance) {
+          session.pendingTimer = setTimeout(advanceToNextWord, 2600);
+        } else {
+          const skipBtn = document.getElementById('btnWordSkip');
+          if (skipBtn) skipBtn.classList.add('success');
+        }
       } else if (!res.valid) {
-        inp.classList.add('err');
-        setTimeout(() => inp.classList.remove('err'), 260);
+        inp.classList.remove('err-shake');
+        void inp.offsetWidth;
+        inp.classList.add('err', 'err-shake');
+      } else {
+        inp.classList.remove('err', 'err-shake');
+      }
+    });
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && session.answered) {
+        e.preventDefault();
+        advanceToNextWord();
       }
     });
 
@@ -1545,9 +1639,21 @@ function renderTypingMode(main) {
       speakJapanese(word.kanaStr);
       inp.focus();
     };
-    document.getElementById('btnWordSkip').onclick = () => {
-      session.currentWord = pickNextWord();
-      startTurn(true);
+    document.getElementById('btnWordSkip').onclick = advanceToNextWord;
+    document.getElementById('chkWordsAutoAdvance').onchange = (e) => {
+      state.settings.wordsAutoAdvance = e.target.checked;
+      scheduleSave();
+      if (!state.settings.wordsAutoAdvance && session.pendingTimer) {
+        clearTimeout(session.pendingTimer);
+        session.pendingTimer = null;
+        if (session.answered) {
+          const subEl = fb.querySelector('.feedback-sub');
+          if (subEl) subEl.innerHTML = t('wordsOkManualSub');
+          const skipBtn = document.getElementById('btnWordSkip');
+          if (skipBtn) skipBtn.classList.add('success');
+        }
+      }
+      inp.focus();
     };
     setTimeout(() => inp.focus(), 30);
   }

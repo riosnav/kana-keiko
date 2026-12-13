@@ -477,9 +477,31 @@
 
   .prompt-actions {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: 7px;
     flex-wrap: wrap;
+  }
+  .prompt-actions .btn {
+    min-height: 36px;
+    line-height: 1.2;
+  }
+  .typing-stage .prompt-actions {
+    justify-content: center;
+  }
+  .btn.auto-adv-label {
+    user-select: none;
+    gap: 6px;
+    color: var(--text-muted);
+  }
+  .btn.auto-adv-label input[type="checkbox"] {
+    margin: 0;
+    width: 14px;
+    height: 14px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .btn.auto-adv-label:has(input:checked) {
+    color: var(--text);
   }
 
   .btn {
@@ -817,6 +839,14 @@
     opacity: 0.42;
     cursor: not-allowed;
   }
+  .segmented.word-diff-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .segmented.word-diff-bar button {
+    font-size: 12px;
+    padding: 5px 11px;
+  }
 
   .word-display {
     position: relative;
@@ -864,11 +894,25 @@
     transition: border-color 0.15s, box-shadow 0.15s;
   }
   .typing-input:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 4px var(--accent-soft);
+    border-color: var(--text-muted);
+    box-shadow: 0 0 0 4px rgba(104, 99, 91, 0.14);
   }
-  .typing-input.ok { border-color: var(--success); background: var(--success-soft); }
-  .typing-input.err { border-color: var(--error); animation: shake 0.3s ease; }
+  [data-theme="dark"] .typing-input:focus {
+    border-color: var(--text-muted);
+    box-shadow: 0 0 0 4px rgba(166, 161, 152, 0.16);
+  }
+  .typing-input.ok,
+  .typing-input.ok:focus {
+    border-color: var(--success);
+    background: var(--success-soft);
+    box-shadow: 0 0 0 4px var(--success-soft);
+  }
+  .typing-input.err,
+  .typing-input.err:focus {
+    border-color: var(--error);
+    box-shadow: 0 0 0 4px var(--error-soft);
+  }
+  .typing-input.err-shake { animation: shake 0.3s ease; }
 
   /* Listen Mode */
   .listen-orb {

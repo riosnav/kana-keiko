@@ -14,7 +14,7 @@ Runs anywhere — open `index.html` directly from your computer, run it in a loc
 - **6 interactive study modes**:
   1. **Romaji Table**: Shows a kana character and lets you pick the matching phoneme from the full structured Gojūon/Dakuten/Yōon table (or type it directly).
   2. **Kana Table**: Reverse recognition — choose between the full Kana table, **4 choices (`1`–`4`)**, or **10 choices (`0`–`9`)** once at least 10 characters are enabled.
-  3. **Typing**: Fast single-character keyboard drill plus **219 real Japanese words** (123 Hiragana + 96 Katakana with long vowel `ー` support) dynamically filtered so you only see words made 100% of characters you have enabled.
+  3. **Typing**: Fast single-character keyboard drill plus **954 real Japanese words** (558 Hiragana + 396 Katakana with long vowel `ー` support) dynamically filtered by your enabled characters and selectable difficulty by word length (`All`, `Easy · 1–2`, `Medium · 3`, `Hard · 4+`), with optional auto-advance.
   4. **Listen**: Audio-only recognition with normal and slow (`0.72×`) playback.
   5. **Draw (Handwriting Canvas)**: Smooth ink calligraphy canvas with optional trace guide, velocity-sensitive brush for mouse/finger, **real Apple Pencil pressure sensitivity**, and a **Pencil-only (palm rejection)** toggle for iPad.
   6. **Explore**: Interactive master chart with per-character mastery heatmap, Gothic (Sans) vs. Mincho (Serif) comparison, Hiragana ↔ Katakana twin jump, mnemonics, and example words.
@@ -92,7 +92,7 @@ kana-keiko/
 │   └── styles.css      # Light/Dark themes, responsive iPhone/iPad/Desktop layout
 ├── js/
 │   ├── i18n.js         # UI translations (EN / ES — easy to extend with new languages!)
-│   ├── data.js         # 104 Hiragana + 104 Katakana + 219 real words (EN / ES)
+│   ├── data.js         # 104 Hiragana + 104 Katakana + 954 real words (EN / ES)
 │   └── app.js          # Modes, adaptive review, MP3 audio, Apple Pencil canvas, sync & JSON I/O
 ├── data/
 │   ├── .htaccess       # Denies direct web access to progress files on Apache
