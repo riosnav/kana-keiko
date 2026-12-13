@@ -418,7 +418,7 @@ if ('speechSynthesis' in window) {
   window.speechSynthesis.onvoiceschanged = detectJapaneseVoice;
 }
 
-function speakJapanese(text, slow = false, onEnd = null, rateMultiplier = 1.0) {
+function speakJapanese(text, slow = false, onEnd = null, rateMultiplier = 1.0, onStart = null, onError = null) {
   if (!('speechSynthesis' in window)) return false;
   ensurePlaybackAudioSession();
   detectJapaneseVoice();
@@ -436,8 +436,9 @@ function speakJapanese(text, slow = false, onEnd = null, rateMultiplier = 1.0) {
     }
     u.rate = Math.min(1.3, (slow ? 0.68 : 0.94) * rateMultiplier);
     u.pitch = 1.0;
+    u.onstart = () => { if (onStart) onStart(); };
     u.onend = () => { window._activeUtterance = null; if (onEnd) onEnd(); };
-    u.onerror = () => { window._activeUtterance = null; if (onEnd) onEnd(); };
+    u.onerror = () => { window._activeUtterance = null; if (onError) onError(); if (onEnd) onEnd(); };
     window._activeUtterance = u;
     window.speechSynthesis.speak(u);
     return true;
@@ -448,6 +449,7 @@ function speakJapanese(text, slow = false, onEnd = null, rateMultiplier = 1.0) {
 
 let kanaAudioEl = null;
 let useNativeMp3 = true;
+let wordPlaySeq = 0;
 
 function getKanaAudioEl() {
   if (!kanaAudioEl) {
@@ -460,6 +462,7 @@ function getKanaAudioEl() {
 
 function speakKana(item, slow = false, onEnd = null, delayMs = 0) {
   if (!item) return false;
+  wordPlaySeq++;
   const run = () => {
     ensurePlaybackAudioSession();
     if (useNativeMp3 && item.baseId) {
@@ -498,6 +501,317 @@ function speakKana(item, slow = false, onEnd = null, delayMs = 0) {
     return true;
   }
   return run();
+}
+
+// --- WORD AUDIO ENGINE (native MP3 stitching with Web Audio decode -> HTMLAudio WAV, plus TTS when available) ---
+const KANA_GLYPH_TO_BASEID = (() => {
+  const map = {};
+  for (const item of ALL_KANA) map[item.k] = item.baseId;
+  return map;
+})();
+const VOWEL_TO_BASEID = { a: 'a', i: 'i', u: 'u', e: 'e', o: 'o' };
+const syllablePcmCache = new Map();
+const syllablePcmPending = new Map();
+const wordWavCache = new Map();
+let decodeAudioCtx = null;
+
+function getDecodeAudioCtx() {
+  if (!decodeAudioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) decodeAudioCtx = new Ctx();
+  }
+  return decodeAudioCtx;
+}
+
+function kanaTextToAudioSteps(text) {
+  const steps = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === 'っ' || ch === 'ッ') {
+      steps.push({ isPause: true });
+      i += 1;
+      continue;
+    }
+    if (ch === 'ー') {
+      const prev = steps.length > 0 ? steps[steps.length - 1] : null;
+      const prevItem = prev && prev.baseId ? KANA_BY_ID[prev.baseId] : null;
+      const vowel = prevItem ? prevItem.r.slice(-1) : null;
+      if (vowel && VOWEL_TO_BASEID[vowel]) {
+        steps.push({ baseId: VOWEL_TO_BASEID[vowel], isLong: true });
+      }
+      i += 1;
+      continue;
+    }
+    if (i + 2 <= text.length && KANA_GLYPH_TO_BASEID[text.slice(i, i + 2)]) {
+      steps.push({ baseId: KANA_GLYPH_TO_BASEID[text.slice(i, i + 2)], isLong: false });
+      i += 2;
+      continue;
+    }
+    if (KANA_GLYPH_TO_BASEID[ch]) {
+      steps.push({ baseId: KANA_GLYPH_TO_BASEID[ch], isLong: false });
+    }
+    i += 1;
+  }
+  return steps;
+}
+
+function wordToAudioSteps(wordOrText) {
+  if (!wordOrText) return [];
+  if (typeof wordOrText === 'string') return kanaTextToAudioSteps(wordOrText);
+  if (Array.isArray(wordOrText.tokens)) {
+    return wordOrText.tokens
+      .map(tk => {
+        const k = KANA_BY_ID[tk.id];
+        return k ? { baseId: k.baseId, isLong: !!tk.isLong } : null;
+      })
+      .filter(Boolean);
+  }
+  return wordOrText.kanaStr ? kanaTextToAudioSteps(wordOrText.kanaStr) : [];
+}
+
+function getWordStepsKey(steps) {
+  return steps.map(s => (s.isPause ? '_' : (s.isLong ? s.baseId + '+' : s.baseId))).join('|');
+}
+
+function loadSyllablePcm(baseId) {
+  if (syllablePcmCache.has(baseId)) return Promise.resolve(syllablePcmCache.get(baseId));
+  if (syllablePcmPending.has(baseId)) return syllablePcmPending.get(baseId);
+  if (IS_FILE_PROTOCOL) return Promise.resolve(null);
+
+  const ctx = getDecodeAudioCtx();
+  if (!ctx) return Promise.resolve(null);
+
+  const p = fetch(`./audio/${encodeURIComponent(baseId)}.mp3`)
+    .then(r => (r.ok ? r.arrayBuffer() : null))
+    .then(buf => {
+      if (!buf) return null;
+      return new Promise((resolve, reject) => {
+        const dec = ctx.decodeAudioData(buf, resolve, reject);
+        if (dec && typeof dec.then === 'function') dec.then(resolve, reject);
+      });
+    })
+    .then(audioBuf => {
+      if (!audioBuf) return null;
+      const sr = audioBuf.sampleRate;
+      const ch = audioBuf.getChannelData(0);
+      let maxAbs = 0;
+      for (let i = 0; i < ch.length; i++) {
+        const a = Math.abs(ch[i]);
+        if (a > maxAbs) maxAbs = a;
+      }
+      const thresh = Math.max(0.016, maxAbs * 0.045);
+      let start = 0;
+      while (start < ch.length - 1 && Math.abs(ch[start]) < thresh) start++;
+      let end = ch.length - 1;
+      while (end > start && Math.abs(ch[end]) < thresh) end--;
+      const padStart = Math.round(sr * 0.010);
+      const padEnd = Math.round(sr * 0.020);
+      start = Math.max(0, start - padStart);
+      end = Math.min(ch.length - 1, end + padEnd);
+      const len = Math.max(1, end - start + 1);
+      const pcm = new Float32Array(len);
+      pcm.set(ch.subarray(start, end + 1));
+
+      const fadeN = Math.min(Math.round(sr * 0.008), Math.floor(len / 4));
+      for (let i = 0; i < fadeN; i++) {
+        const g = i / fadeN;
+        pcm[i] *= g;
+        pcm[len - 1 - i] *= g;
+      }
+      const entry = { pcm, sr };
+      syllablePcmCache.set(baseId, entry);
+      syllablePcmPending.delete(baseId);
+      return entry;
+    })
+    .catch(() => {
+      syllablePcmPending.delete(baseId);
+      return null;
+    });
+
+  syllablePcmPending.set(baseId, p);
+  return p;
+}
+
+function encodePcmToWavBlobUrl(pcm, sr) {
+  const n = pcm.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + n * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const c = Math.max(-1, Math.min(1, pcm[i]));
+    view.setInt16(44 + i * 2, Math.round(c * 32767), true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+async function buildStitchedWordWavUrl(steps) {
+  if (!steps || steps.length === 0) return null;
+  const key = getWordStepsKey(steps);
+  if (wordWavCache.has(key)) return wordWavCache.get(key);
+
+  const uniqueIds = [...new Set(steps.filter(s => s.baseId).map(s => s.baseId))];
+  const loaded = await Promise.all(uniqueIds.map(id => loadSyllablePcm(id)));
+  if (loaded.some(x => !x)) return null;
+
+  const firstValid = loaded.find(Boolean);
+  const sr = firstValid.sr;
+  const segs = [];
+  for (const s of steps) {
+    if (s.isPause) {
+      segs.push({ pause: Math.round(sr * 0.085) });
+    } else if (s.baseId) {
+      const entry = syllablePcmCache.get(s.baseId);
+      if (!entry) return null;
+      segs.push({ pcm: entry.pcm, isLong: !!s.isLong });
+    }
+  }
+  if (segs.length === 0) return null;
+
+  const normalOverlap = Math.round(sr * 0.028);
+  const longOverlap = Math.round(sr * 0.045);
+  let totalLen = 0;
+  const offsets = [];
+  let cursor = 0;
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (seg.pause) {
+      cursor += seg.pause;
+      offsets.push(-1);
+    } else {
+      if (i > 0 && !segs[i - 1].pause) {
+        const ov = Math.min(seg.isLong ? longOverlap : normalOverlap, Math.floor(seg.pcm.length / 3), Math.floor(segs[i - 1].pcm.length / 3));
+        cursor = Math.max(0, cursor - ov);
+      }
+      offsets.push(cursor);
+      cursor += seg.pcm.length;
+    }
+    if (cursor > totalLen) totalLen = cursor;
+  }
+
+  const out = new Float32Array(totalLen + Math.round(sr * 0.02));
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (seg.pause) continue;
+    const off = offsets[i];
+    const gain = seg.isLong ? 0.85 : 1.0;
+    const pcm = seg.pcm;
+    for (let j = 0; j < pcm.length; j++) {
+      out[off + j] += pcm[j] * gain;
+    }
+  }
+
+  const url = encodePcmToWavBlobUrl(out, sr);
+  if (wordWavCache.size >= 120) {
+    const oldestKey = wordWavCache.keys().next().value;
+    const oldestUrl = wordWavCache.get(oldestKey);
+    wordWavCache.delete(oldestKey);
+    try { URL.revokeObjectURL(oldestUrl); } catch (_) {}
+  }
+  wordWavCache.set(key, url);
+  return url;
+}
+
+function prefetchWordAudio(wordOrText) {
+  if (!useNativeMp3 || IS_FILE_PROTOCOL) return;
+  const steps = wordToAudioSteps(wordOrText);
+  if (steps.length > 0) buildStitchedWordWavUrl(steps).catch(() => {});
+}
+
+function playSequentialMp3Fallback(steps, seqId) {
+  const playable = steps.filter(s => s.baseId);
+  if (playable.length === 0) return;
+  let idx = 0;
+  const next = () => {
+    if (seqId !== wordPlaySeq || idx >= playable.length) return;
+    const st = playable[idx++];
+    const el = getKanaAudioEl();
+    el.pause();
+    el.src = `./audio/${encodeURIComponent(st.baseId)}.mp3`;
+    el.playbackRate = st.isLong ? 1.05 : 1.25;
+    el.onended = next;
+    el.onerror = next;
+    const p = el.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  };
+  next();
+}
+
+function playWordAudioUrl(url, seqId) {
+  if (seqId !== wordPlaySeq || !url) return;
+  ensurePlaybackAudioSession();
+  const el = getKanaAudioEl();
+  el.pause();
+  el.onended = null;
+  el.onerror = null;
+  el.src = url;
+  el.playbackRate = 1.0;
+  const p = el.play();
+  if (p && typeof p.catch === 'function') p.catch(() => {});
+}
+
+function playWordFromMp3(steps, seqId) {
+  if (!steps || steps.length === 0) return;
+  const key = getWordStepsKey(steps);
+  if (wordWavCache.has(key)) {
+    playWordAudioUrl(wordWavCache.get(key), seqId);
+    return;
+  }
+  buildStitchedWordWavUrl(steps).then(url => {
+    if (seqId !== wordPlaySeq) return;
+    if (url) playWordAudioUrl(url, seqId);
+    else playSequentialMp3Fallback(steps, seqId);
+  });
+}
+
+function speakWord(wordOrText) {
+  const text = typeof wordOrText === 'string' ? wordOrText : (wordOrText && wordOrText.kanaStr ? wordOrText.kanaStr : '');
+  const steps = wordToAudioSteps(wordOrText);
+  const seqId = ++wordPlaySeq;
+  ensurePlaybackAudioSession();
+  detectJapaneseVoice();
+
+  // On iOS or when no Japanese TTS voice is installed, use bundled native MP3 audio directly
+  if (IS_IOS || !('speechSynthesis' in window) || jpVoicesList.length === 0) {
+    playWordFromMp3(steps, seqId);
+    return;
+  }
+
+  // On desktop with a ja-JP TTS voice: try speechSynthesis first, with automatic MP3 fallback if silent/blocked
+  let started = false;
+  let fellBack = false;
+  const fallback = () => {
+    if (started || fellBack || seqId !== wordPlaySeq) return;
+    fellBack = true;
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+    playWordFromMp3(steps, seqId);
+  };
+  const watchdog = setTimeout(fallback, 450);
+  const ok = speakJapanese(
+    text,
+    false,
+    null,
+    1.0,
+    () => { started = true; clearTimeout(watchdog); },
+    () => { clearTimeout(watchdog); fallback(); }
+  );
+  if (!ok) {
+    clearTimeout(watchdog);
+    fallback();
+  }
 }
 
 function buildChimeWavUri(type) {
@@ -1488,6 +1802,7 @@ function renderTypingMode(main) {
       && getRequiredWordKanaIds(session.currentWord).every(id => getSelectedSetForScript(session.currentWord.script).has(id));
     if (!wordValid) session.currentWord = pickNextWord();
     const word = session.currentWord;
+    prefetchWordAudio(word);
     const hasLongMark = word.tokens.some(tk => tk.isLong);
 
     const wordBox = document.createElement('div');
@@ -1541,6 +1856,7 @@ function renderTypingMode(main) {
     stage.appendChild(acts);
 
     const advanceToNextWord = () => {
+      wordPlaySeq++;
       clearTimeout(session.pendingTimer);
       session.pendingTimer = null;
       session.currentWord = pickNextWord();
@@ -1600,7 +1916,7 @@ function renderTypingMode(main) {
         session.answered = true;
         getRequiredWordKanaIds(word).forEach(id => recordResult(id, !session.revealedAnswer));
         playSfx('ok');
-        if (state.settings.autoAudio) speakJapanese(word.kanaStr);
+        if (state.settings.autoAudio) speakWord(word);
         inp.classList.remove('err', 'err-shake');
         inp.classList.add('ok');
         fb.className = 'feedback-box ok';
@@ -1631,12 +1947,12 @@ function renderTypingMode(main) {
     });
 
     main.appendChild(stage);
-    document.getElementById('btnWordSpeak').onclick = () => { speakJapanese(word.kanaStr); inp.focus(); };
+    document.getElementById('btnWordSpeak').onclick = () => { speakWord(word); inp.focus(); };
     document.getElementById('btnWordReveal').onclick = () => {
       session.revealedAnswer = true;
       fb.className = 'feedback-box hint';
       fb.innerHTML = `<div class="feedback-title">${word.kanaStr} = "${word.romajiStr}" (${loc(word.m)})</div><div class="feedback-sub">${t('typingRevealSub')}</div>`;
-      speakJapanese(word.kanaStr);
+      speakWord(word);
       inp.focus();
     };
     document.getElementById('btnWordSkip').onclick = advanceToNextWord;
@@ -2178,7 +2494,9 @@ function renderExploreMode(main) {
   main.appendChild(layout);
 
   document.getElementById('btnInspSpeak').onclick = () => speakKana(sel);
-  document.getElementById('btnInspWord').onclick = () => speakJapanese(loc(sel.ex).split(' ')[0]);
+  const exKanaWord = loc(sel.ex).split(' ')[0];
+  prefetchWordAudio(exKanaWord);
+  document.getElementById('btnInspWord').onclick = () => speakWord(exKanaWord);
   document.getElementById('btnJumpTwin').onclick = () => {
     if (state.script !== 'mixed') {
       state.script = twin.script;
