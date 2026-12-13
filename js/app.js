@@ -784,13 +784,13 @@ function speakWord(wordOrText) {
   ensurePlaybackAudioSession();
   detectJapaneseVoice();
 
-  // On iOS or when no Japanese TTS voice is installed, use bundled native MP3 audio directly
-  if (IS_IOS || !('speechSynthesis' in window) || jpVoicesList.length === 0) {
+  // When no Japanese TTS voice is available, use bundled native MP3 audio directly
+  if (!('speechSynthesis' in window) || jpVoicesList.length === 0) {
     playWordFromMp3(steps, seqId);
     return;
   }
 
-  // On desktop with a ja-JP TTS voice: try speechSynthesis first, with automatic MP3 fallback if silent/blocked
+  // Try ja-JP TTS first (e.g. Kyoko on iOS/macOS, Nanami/Haruka on Windows), with automatic MP3 fallback if silent/blocked
   let started = false;
   let fellBack = false;
   const fallback = () => {
@@ -799,7 +799,7 @@ function speakWord(wordOrText) {
     try { window.speechSynthesis.cancel(); } catch (_) {}
     playWordFromMp3(steps, seqId);
   };
-  const watchdog = setTimeout(fallback, 450);
+  const watchdog = setTimeout(fallback, IS_IOS ? 750 : 450);
   const ok = speakJapanese(
     text,
     false,
