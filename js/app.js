@@ -67,6 +67,7 @@ function applyStaticI18n() {
   document.getElementById('btnTheme').title = t('titleTheme');
   document.getElementById('btnSmartReview').title = t('titleSmartReview');
   updateSyncBadge();
+  if (typeof detectJapaneseVoice === 'function') detectJapaneseVoice();
 }
 
 // ============================================================================
@@ -340,6 +341,7 @@ if (IS_LOCAL_HOST) {
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+const VOICE_MP3_MODE = '__mp3__';
 let jpVoice = null;
 let jpVoicesList = [];
 let speakDelayTimer = null;
@@ -374,47 +376,57 @@ function shortVoiceLabel(name) {
 }
 
 function detectJapaneseVoice() {
-  if (!('speechSynthesis' in window)) return;
-  const voices = window.speechSynthesis.getVoices() || [];
-  jpVoicesList = voices.filter(v => (v.lang || '').toLowerCase().startsWith('ja'));
-
-  const prefName = localVoiceName || (!IS_IOS ? state.settings.voiceName : '');
-  if (prefName) {
-    jpVoice = jpVoicesList.find(v => v.name === prefName) || null;
+  if ('speechSynthesis' in window) {
+    const voices = window.speechSynthesis.getVoices() || [];
+    jpVoicesList = voices.filter(v => (v.lang || '').toLowerCase().startsWith('ja'));
+  } else {
+    jpVoicesList = [];
   }
-  if (!jpVoice) {
-    if (IS_IOS) {
-      jpVoice = jpVoicesList.find(v => v.localService && /kyoko|hattori|o-ren/i.test(v.name))
-        || jpVoicesList.find(v => v.localService)
-        || jpVoicesList[0]
-        || null;
-    } else {
-      jpVoice = jpVoicesList.find(v => /nanami|keita|kyoko|hattori|o-ren|natural|enhanced|google/i.test(v.name))
-        || jpVoicesList[0]
-        || null;
+
+  jpVoice = null;
+  if (localVoiceName !== VOICE_MP3_MODE) {
+    const savedRemote = (!IS_IOS && state.settings.voiceName && state.settings.voiceName !== VOICE_MP3_MODE)
+      ? state.settings.voiceName
+      : '';
+    const prefName = localVoiceName || savedRemote;
+    if (prefName) {
+      jpVoice = jpVoicesList.find(v => v.name === prefName) || null;
+    }
+    if (!jpVoice) {
+      if (IS_IOS) {
+        jpVoice = jpVoicesList.find(v => v.localService && /kyoko|hattori|o-ren/i.test(v.name))
+          || jpVoicesList.find(v => v.localService)
+          || jpVoicesList[0]
+          || null;
+      } else {
+        jpVoice = jpVoicesList.find(v => /nanami|keita|kyoko|hattori|o-ren|natural|enhanced|google/i.test(v.name))
+          || jpVoicesList[0]
+          || null;
+      }
     }
   }
 
   const sel = document.getElementById('voiceSelect');
   if (sel) {
-    if (jpVoicesList.length > 0) {
-      sel.classList.remove('hidden');
-      sel.innerHTML = '';
-      jpVoicesList.forEach(v => {
-        const opt = document.createElement('option');
-        opt.value = v.name;
-        opt.textContent = t('voicePrefix') + shortVoiceLabel(v.name);
-        sel.appendChild(opt);
-      });
-      if (jpVoice) sel.value = jpVoice.name;
-    } else {
-      sel.classList.add('hidden');
-    }
+    sel.classList.remove('hidden');
+    sel.title = t('titleVoiceSelect');
+    sel.innerHTML = '';
+    jpVoicesList.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.name;
+      opt.textContent = t('voicePrefix') + shortVoiceLabel(v.name);
+      sel.appendChild(opt);
+    });
+    const mp3Opt = document.createElement('option');
+    mp3Opt.value = VOICE_MP3_MODE;
+    mp3Opt.textContent = t('voiceMp3Option');
+    sel.appendChild(mp3Opt);
+    sel.value = (localVoiceName === VOICE_MP3_MODE || !jpVoice) ? VOICE_MP3_MODE : jpVoice.name;
   }
 }
 
+detectJapaneseVoice();
 if ('speechSynthesis' in window) {
-  detectJapaneseVoice();
   window.speechSynthesis.onvoiceschanged = detectJapaneseVoice;
 }
 
@@ -784,8 +796,8 @@ function speakWord(wordOrText) {
   ensurePlaybackAudioSession();
   detectJapaneseVoice();
 
-  // When no Japanese TTS voice is available, use bundled native MP3 audio directly
-  if (!('speechSynthesis' in window) || jpVoicesList.length === 0) {
+  // Use bundled native MP3 audio directly if selected by user or when no Japanese TTS voice is available
+  if (localVoiceName === VOICE_MP3_MODE || !('speechSynthesis' in window) || jpVoicesList.length === 0) {
     playWordFromMp3(steps, seqId);
     return;
   }
@@ -2869,12 +2881,16 @@ document.getElementById('btnTheme').onclick = () => {
 document.getElementById('voiceSelect').onchange = (e) => {
   localVoiceName = e.target.value;
   try { localStorage.setItem('kana_keiko_voice_local', localVoiceName); } catch (_) {}
-  if (!IS_IOS) {
+  if (!IS_IOS && e.target.value !== VOICE_MP3_MODE) {
     state.settings.voiceName = e.target.value;
     scheduleSave();
   }
   detectJapaneseVoice();
-  if (session.current) speakKana(session.current);
+  if (state.mode === 'typing' && state.settings.typingSubmode === 'word' && session.currentWord) {
+    speakWord(session.currentWord);
+  } else {
+    speakWord('さくら');
+  }
 };
 
 document.getElementById('fontSelect').onchange = (e) => {

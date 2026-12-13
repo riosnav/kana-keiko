@@ -83,7 +83,8 @@ If you want automatic progress synchronization between your **iPhone, iPad, and 
 ## Japanese Word Audio (TTS Setup)
 
 - **Single characters** always use the **104 bundled native MP3 clips** in `audio/` (they work 100% offline and even on iOS with Silent Mode enabled).
-- **Full Japanese words** (*Typing → Real words* and *Explore* example words) use your browser/OS Japanese Text-to-Speech (`ja-JP`) voice for natural word intonation. If no `ja-JP` voice is installed or TTS is blocked, Kana Keiko automatically falls back to stitching the bundled native MP3 syllables together.
+- **Full Japanese words** (*Typing → Real words* and *Explore* example words) default to your browser/OS Japanese Text-to-Speech (`ja-JP`) voice for natural word intonation. If no `ja-JP` voice is installed or `speechSynthesis` throws an error / fails to start, Kana Keiko automatically falls back to stitching the bundled native MP3 syllables together.
+- **Manual MP3 override (per device)**: In the top bar (or inside **⚙️** on mobile), the **`Voice: ...`** selector always includes **`Voice: MP3 (syllables)`** as a manual option saved locally per device. Leave it on your system TTS voice by default, and switch to **`Voice: MP3 (syllables)`** only if you cannot hear TTS (for example, while practicing on iPhone/iPad in Silent Mode without headphones).
 
 For the most natural word pronunciation, enable a Japanese TTS voice on your device:
 
@@ -99,7 +100,10 @@ For the most natural word pronunciation, enable a Japanese TTS voice on your dev
 ### iOS / iPadOS
 - Open **Settings → Accessibility → Spoken Content** *(or **Read & Speak** on newer iOS versions)* **→ Voices → Japanese** and download **Kyoko (Enhanced)** or **Hattori** for clearer pronunciation than the compact default voice.
 
-> **iOS Silent Mode Note**: Due to a WebKit limitation on iOS/iPadOS, Safari and Home Screen PWAs mute `window.speechSynthesis` whenever **Silent Mode** (the physical ring/silent switch or Action Button silent state) is enabled — even though single-character MP3s still play. To hear spoken words through the speaker on iPhone/iPad, **turn off Silent Mode** (you can enable **Do Not Disturb** or a **Focus** mode to keep calls/notifications silent without muting Kyoko) or use **headphones/AirPods**, which play TTS regardless of the silent switch.
+> **iOS Silent Mode Note**: Due to a WebKit limitation on iOS/iPadOS, Safari and Home Screen PWAs mute `window.speechSynthesis` whenever **Silent Mode** (the physical ring/silent switch or Action Button silent state) is enabled — even though single-character MP3s still play. **The automatic MP3 fallback cannot trigger for iOS Silent Mode**, because Safari still fires normal speech `onstart`/`onend` events while muting the speaker output and does not expose the silent switch state to web apps. To hear words on iPhone/iPad, either:
+> - **Turn off Silent Mode** (you can enable **Do Not Disturb** or a **Focus** mode to keep calls/notifications silent while hearing Kyoko),
+> - **Use headphones/AirPods** (TTS plays through headphones even in Silent Mode), or
+> - Switch the **`Voice: ...`** selector in **⚙️** to **`Voice: MP3 (syllables)`** (saved locally on that device so it does not affect your desktop TTS).
 
 ### Android
 - Open **Settings → System → Languages & input → Text-to-speech output** (or search *Text-to-speech* in Settings), choose **Speech Recognition & Synthesis from Google**, open its settings gear → **Install voice data**, and download **Japanese**.
@@ -107,7 +111,7 @@ For the most natural word pronunciation, enable a Japanese TTS voice on your dev
 ### Linux
 - Most distributions do not ship a Japanese TTS voice by default. **Chrome** may provide the online *Google 日本語* voice when connected; offline browsers rely on `speech-dispatcher` with a Japanese-capable synthesizer. Without a `ja-JP` voice installed, Kana Keiko will automatically use its bundled MP3 fallback.
 
-**How to verify**: Open **Settings (⚙️)** in Kana Keiko's top bar. If your browser detects at least one Japanese voice, a **`Voice: ...`** selector (e.g., `Voice: Haruka`, `Voice: Nanami`, or `Voice: Kyoko`) will appear automatically.
+**How to verify**: Open the **`Voice: ...`** selector in the top bar (or inside **⚙️** on mobile). When your browser detects a Japanese system voice, it appears automatically (e.g., `Voice: Haruka`, `Voice: Nanami`, or `Voice: Kyoko`); otherwise only `Voice: MP3 (syllables)` is listed.
 
 ---
 
