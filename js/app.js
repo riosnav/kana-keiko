@@ -111,6 +111,7 @@ const session = {
   currentWord: null,
   recentIds: [],
   recentWords: [],
+  seenWordKeys: new Set(),
   wrongThisTurn: new Set(),
   answered: false,
   revealedAnswer: false,
@@ -1069,20 +1070,79 @@ function pickNextWord() {
   const words = getAvailableWords(diff);
   if (words.length === 0) return null;
 
-  const avoidCount = Math.min(Math.floor(words.length * 0.4), 12);
-  const recentSet = new Set(avoidCount > 0 ? session.recentWords.slice(-avoidCount) : []);
-  if (session.currentWord) recentSet.add(getWordKey(session.currentWord));
+  const curKey = session.currentWord ? getWordKey(session.currentWord) : null;
 
-  let candidates = words.filter(w => !recentSet.has(getWordKey(w)));
-  if (candidates.length === 0 && words.length > 1 && session.currentWord) {
-    const curKey = getWordKey(session.currentWord);
-    candidates = words.filter(w => getWordKey(w) !== curKey);
+  // Shuffle-bag per session: prefer words not yet seen in this session
+  let candidates = words.filter(w => !session.seenWordKeys.has(getWordKey(w)));
+  if (candidates.length === 0) {
+    // Full deck completed for this pool: clear these keys and start a fresh round
+    for (const w of words) session.seenWordKeys.delete(getWordKey(w));
+    const avoidCount = Math.min(Math.floor(words.length * 0.4), 12);
+    const recentSet = new Set(avoidCount > 0 ? session.recentWords.slice(-avoidCount) : []);
+    if (curKey) recentSet.add(curKey);
+    candidates = words.filter(w => !recentSet.has(getWordKey(w)));
+    if (candidates.length === 0 && words.length > 1 && curKey) {
+      candidates = words.filter(w => getWordKey(w) !== curKey);
+    }
+    if (candidates.length === 0) candidates = words;
+  } else if (curKey && candidates.length > 1) {
+    candidates = candidates.filter(w => getWordKey(w) !== curKey);
   }
-  if (candidates.length === 0) candidates = words;
 
-  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-  session.recentWords.push(getWordKey(chosen));
+  let chosen;
+  if (state.settings.smartReview && candidates.length > 1) {
+    // Rank active kanas by lastSeen so words containing stale or weak kanas surface first
+    const activeIds = getActiveSelectedIds();
+    const ranked = activeIds
+      .map(id => ({ id, seen: getKanaStat(id).lastSeen || 0, tie: Math.random() }))
+      .sort((a, b) => (a.seen - b.seen) || (a.tie - b.tie));
+    const denom = Math.max(1, ranked.length - 1);
+    const stalenessRank = {};
+    ranked.forEach((entry, idx) => {
+      stalenessRank[entry.id] = 1 - (idx / denom); // 1.0 = oldest / unseen, 0.0 = most recent
+    });
+
+    const weights = candidates.map(w => {
+      const reqIds = getRequiredWordKanaIds(w);
+      let minMastery = 100;
+      let sumMastery = 0;
+      let maxStale = 0;
+      let hasErr = false;
+      let hasUnseen = false;
+      for (const id of reqIds) {
+        const st = getKanaStat(id);
+        if (st.mastery < minMastery) minMastery = st.mastery;
+        sumMastery += st.mastery;
+        const rk = stalenessRank[id] ?? 0.5;
+        if (rk > maxStale) maxStale = rk;
+        if (st.bad > st.ok) hasErr = true;
+        if (st.ok + st.bad === 0) hasUnseen = true;
+      }
+      const avgMastery = reqIds.length > 0 ? (sumMastery / reqIds.length) : 100;
+      const blendedMastery = 0.75 * minMastery + 0.25 * avgMastery;
+      const base = Math.max(12, 115 - blendedMastery);
+      const errBoost = hasErr ? 30 : 0;
+      const unseenBoost = hasUnseen ? 20 : 0;
+      const stalenessFactor = 0.30 + 2.20 * (maxStale * maxStale);
+      return (base + errBoost + unseenBoost) * stalenessFactor;
+    });
+
+    const sum = weights.reduce((a, b) => a + b, 0);
+    let r = Math.random() * sum;
+    chosen = candidates[candidates.length - 1];
+    for (let i = 0; i < candidates.length; i++) {
+      r -= weights[i];
+      if (r <= 0) { chosen = candidates[i]; break; }
+    }
+  } else {
+    chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  const chosenKey = getWordKey(chosen);
+  session.seenWordKeys.add(chosenKey);
+  session.recentWords.push(chosenKey);
   if (session.recentWords.length > 30) session.recentWords.shift();
+  session.randomFontForTurn = Math.random() < 0.5 ? 'sans' : 'serif';
 
   const tokens = buildWordTokens(chosen);
   return {
