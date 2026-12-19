@@ -3017,13 +3017,32 @@ document.addEventListener('keydown', (e) => {
   }
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
 
+  if (e.key === 'Enter' && state.mode === 'typing' && state.settings.typingSubmode === 'word' && session.answered) {
+    const tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag !== 'BUTTON' && tag !== 'SELECT') {
+      e.preventDefault();
+      const skipBtn = document.getElementById('btnWordSkip');
+      if (skipBtn) skipBtn.click();
+      return;
+    }
+  }
+
   if (e.code === 'Space') {
     e.preventDefault();
-    if (session.current) speakKana(session.current, state.mode === 'listen' && state.settings.listenSlow);
+    if (state.mode === 'typing' && state.settings.typingSubmode === 'word' && session.currentWord) {
+      speakWord(session.currentWord);
+    } else if (session.current) {
+      speakKana(session.current, state.mode === 'listen' && state.settings.listenSlow);
+    }
     return;
   }
   if (e.key === 'ArrowRight') {
-    if (state.mode !== 'explore') startTurn();
+    if (state.mode === 'typing' && state.settings.typingSubmode === 'word') {
+      const skipBtn = document.getElementById('btnWordSkip');
+      if (skipBtn) skipBtn.click();
+    } else if (state.mode !== 'explore') {
+      startTurn();
+    }
     return;
   }
   if (e.key.toLowerCase() === 'h' && (state.mode === 'romaji-table' || state.mode === 'kana-table')) {
