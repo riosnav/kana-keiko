@@ -124,6 +124,7 @@ const session = {
   modalTab: 'basic',
   randomFontForTurn: 'sans',
   pendingTimer: null,
+  listenAutoTimer: null,
 };
 
 let saveTimer = null;
@@ -255,11 +256,11 @@ async function loadState() {
   updateScriptHeaderUI();
 }
 
-function buildPayload() {
+function buildPayload(force = false) {
   const now = Date.now();
   lastSyncedAt = now;
   state.settings.lang = currentLang;
-  return JSON.stringify({
+  const obj = {
     updatedAt: now,
     script: state.script,
     selected: Array.from(state.selected),
@@ -267,7 +268,9 @@ function buildPayload() {
     stats: state.stats,
     bestStreak: state.bestStreak,
     settings: state.settings
-  });
+  };
+  if (force) obj.force = true;
+  return JSON.stringify(obj);
 }
 
 function flushSaveNow() {
@@ -287,10 +290,10 @@ function flushSaveNow() {
   } catch (_) {}
 }
 
-function scheduleSave() {
-  const payload = buildPayload();
-  pendingPayload = payload;
-  try { localStorage.setItem('kana_keiko_state_v1', payload); } catch (_) {}
+function scheduleSave(force = false) {
+  const localPayload = buildPayload(false);
+  pendingPayload = force ? JSON.stringify({ ...JSON.parse(localPayload), force: true }) : localPayload;
+  try { localStorage.setItem('kana_keiko_state_v1', localPayload); } catch (_) {}
 
   clearTimeout(saveTimer);
   const endpoint = getStateEndpoint();
@@ -346,6 +349,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
 const VOICE_MP3_MODE = '__mp3__';
 let jpVoice = null;
 let jpVoicesList = [];
+let lastVoiceSelectSig = '';
 let speakDelayTimer = null;
 let localVoiceName = '';
 try { localVoiceName = localStorage.getItem('kana_keiko_voice_local') || ''; } catch (_) {}
@@ -412,17 +416,21 @@ function detectJapaneseVoice() {
   if (sel) {
     sel.classList.remove('hidden');
     sel.title = t('titleVoiceSelect');
-    sel.innerHTML = '';
-    jpVoicesList.forEach(v => {
-      const opt = document.createElement('option');
-      opt.value = v.name;
-      opt.textContent = t('voicePrefix') + shortVoiceLabel(v.name);
-      sel.appendChild(opt);
-    });
-    const mp3Opt = document.createElement('option');
-    mp3Opt.value = VOICE_MP3_MODE;
-    mp3Opt.textContent = t('voiceMp3Option');
-    sel.appendChild(mp3Opt);
+    const sig = currentLang + '|' + jpVoicesList.map(v => v.name).join(',');
+    if (sig !== lastVoiceSelectSig) {
+      lastVoiceSelectSig = sig;
+      sel.innerHTML = '';
+      jpVoicesList.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = v.name;
+        opt.textContent = t('voicePrefix') + shortVoiceLabel(v.name);
+        sel.appendChild(opt);
+      });
+      const mp3Opt = document.createElement('option');
+      mp3Opt.value = VOICE_MP3_MODE;
+      mp3Opt.textContent = t('voiceMp3Option');
+      sel.appendChild(mp3Opt);
+    }
     sel.value = (localVoiceName === VOICE_MP3_MODE || !jpVoice) ? VOICE_MP3_MODE : jpVoice.name;
   }
 }
@@ -1402,6 +1410,7 @@ function shuffle(arr) {
 // ============================================================================
 function startTurn(keepCurrent = false) {
   clearTimeout(session.pendingTimer);
+  clearTimeout(session.listenAutoTimer);
   session.wrongThisTurn.clear();
   session.answered = false;
   session.revealedAnswer = false;
@@ -1417,6 +1426,7 @@ function startTurn(keepCurrent = false) {
 }
 
 function renderMode() {
+  clearTimeout(session.listenAutoTimer);
   const main = document.getElementById('mainContainer');
   const statsBar = document.getElementById('statsBar');
   statsBar.classList.toggle('hidden', state.mode === 'explore');
@@ -1449,7 +1459,7 @@ function renderRomajiTableMode(main) {
         <button class="btn" id="btnSpeakPrompt">${t('btnListen')}</button>
         <button class="btn" id="btnHintPrompt">${t('btnHint')}</button>
         <button class="btn" id="btnRevealPrompt">${t('btnReveal')}</button>
-        <button class="btn sm" id="btnSkipPrompt">${t('btnSkip')}</button>
+        <button class="btn" id="btnSkipPrompt">${t('btnSkip')}</button>
       </div>
       <div class="feedback-box" id="feedbackBox">
         <div class="feedback-title">${t('romajiPromptTitle')}</div>
@@ -1564,7 +1574,7 @@ function renderKanaTableMode(main) {
         <button class="btn" id="btnSpeakPrompt">${t('btnListen')}</button>
         <button class="btn" id="btnHintPrompt">${t('btnHint')}</button>
         <button class="btn" id="btnRevealPrompt">${t('btnReveal')}</button>
-        <button class="btn sm" id="btnSkipPrompt">${t('btnSkip')}</button>
+        <button class="btn" id="btnSkipPrompt">${t('btnSkip')}</button>
       </div>
       <div class="feedback-box" id="feedbackBox">
         <div class="feedback-title">${t('kanaPromptTitle', { sc: scName, r: displayRomaji })}</div>
@@ -2099,7 +2109,7 @@ function renderListenMode(main) {
         ${scriptTagHtml(item.script)}
         <button class="toggle-chip ${state.settings.listenSlow ? 'on' : ''}" id="btnListenSlow">${t('listenSlow')}</button>
         <button class="btn" id="btnListenReveal">${t('btnReveal')}</button>
-        <button class="btn sm" id="btnListenSkip">${t('btnSkip')}</button>
+        <button class="btn" id="btnListenSkip">${t('btnSkip')}</button>
       </div>
       <div class="feedback-box" id="feedbackBox">
         <div class="feedback-title">${t('listenPromptTitle', { sc: scName })}</div>
@@ -2121,6 +2131,7 @@ function renderListenMode(main) {
   main.appendChild(toolbar);
 
   const playCurrent = () => {
+    if (state.mode !== 'listen') return;
     const orb = document.getElementById('btnListenOrb');
     if (orb) orb.classList.add('speaking');
     speakKana(item, state.settings.listenSlow, () => {
@@ -2154,7 +2165,8 @@ function renderListenMode(main) {
         const rightBtn = main.querySelector(`[data-id="${item.id}"]`);
         if (rightBtn) rightBtn.classList.add('state-reveal');
       }
-      setTimeout(playCurrent, 220);
+      clearTimeout(session.listenAutoTimer);
+      session.listenAutoTimer = setTimeout(playCurrent, 220);
     }
   };
 
@@ -2181,6 +2193,7 @@ function renderListenMode(main) {
     renderMode();
   };
   document.getElementById('btnListenReveal').onclick = () => {
+    if (session.answered) return;
     if (!session.revealedAnswer && session.wrongThisTurn.size === 0) recordResult(item.id, false);
     session.revealedAnswer = true;
     const rightBtn = main.querySelector(`[data-id="${item.id}"]`);
@@ -2198,7 +2211,7 @@ function renderListenMode(main) {
     };
   });
 
-  setTimeout(playCurrent, 180);
+  session.listenAutoTimer = setTimeout(playCurrent, 180);
 }
 
 // --- MODE 5: DRAW (Touch + Apple Pencil Pressure & Palm Rejection) ---
@@ -2808,13 +2821,18 @@ function importProgressJson(file) {
         return;
       }
       applyLoadedObject(parsed);
+      session.seenWordKeys.clear();
+      session.recentIds = [];
+      session.recentWords = [];
+      session.currentWord = null;
       applyStaticI18n();
       applyThemeAndFont();
       updateScriptHeaderUI();
       updateStatsBar();
-      scheduleSave();
+      scheduleSave(true);
       flushSaveNow();
-      renderSubsetModalBody();
+      if (modalEl.classList.contains('open')) renderSubsetModalBody();
+      startTurn(false);
       alert(t('alertImportOk'));
     } catch (_) {
       alert(t('alertImportBad'));
@@ -2879,11 +2897,15 @@ function handleResetProgress() {
     session.streak = 0;
     session.ok = 0;
     session.total = 0;
+    session.seenWordKeys.clear();
+    session.recentIds = [];
+    session.recentWords = [];
+    session.currentWord = null;
     updateStatsBar();
-    scheduleSave();
+    scheduleSave(true);
     flushSaveNow();
     if (modalEl.classList.contains('open')) renderSubsetModalBody();
-    renderMode();
+    startTurn(false);
   }
 }
 

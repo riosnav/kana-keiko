@@ -30,9 +30,8 @@ if (!is_dir($dataDir)) {
     @mkdir($dataDir, 0775, true);
 }
 
-$stateFile = is_dir($dataDir) && is_writable($dataDir)
-    ? $dataDir . DIRECTORY_SEPARATOR . 'kana_progress.json'
-    : __DIR__ . DIRECTORY_SEPARATOR . 'kana_progress.json';
+// Always keep progress inside ./data/ so data/.htaccess protects it from direct HTTP access
+$stateFile = $dataDir . DIRECTORY_SEPARATOR . 'kana_progress.json';
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
@@ -81,31 +80,56 @@ if ($method === 'POST') {
     }
 
     $targetDir = dirname($stateFile);
-    if (!is_writable($targetDir)) {
+    if (!is_dir($targetDir) || !is_writable($targetDir)) {
         http_response_code(500);
         echo json_encode([
             'ok' => false,
-            'error' => 'La carpeta data/ no tiene permisos de escritura para el usuario http de Synology.'
+            'error' => 'The data/ directory is not writable by the web server user.'
         ]);
         exit;
     }
+
+    $forceWrite = !empty($decoded['force']);
+    unset($decoded['force']);
 
     // Preserve server timestamp if client didn't send one
     if (!isset($decoded['updatedAt']) || !is_numeric($decoded['updatedAt'])) {
         $decoded['updatedAt'] = (int) round(microtime(true) * 1000);
     }
 
-    $encoded = json_encode($decoded, JSON_UNESCAPED_UNICODE);
-    if ($encoded === false) {
-        http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'JSON encode failed']);
-        exit;
-    }
-
     $lockFile = $stateFile . '.lock';
     $lockFp = @fopen($lockFile, 'cb');
     if ($lockFp !== false) {
         flock($lockFp, LOCK_EX);
+    }
+
+    // Prevent stale tabs from overwriting newer cross-device progress unless explicitly forced (import/reset)
+    if (!$forceWrite && is_file($stateFile)) {
+        $existingRaw = @file_get_contents($stateFile);
+        if ($existingRaw !== false && trim($existingRaw) !== '') {
+            $existing = json_decode($existingRaw, true);
+            if (is_array($existing) && isset($existing['updatedAt']) && is_numeric($existing['updatedAt'])) {
+                if ((float) $existing['updatedAt'] > (float) $decoded['updatedAt']) {
+                    if ($lockFp !== false) {
+                        flock($lockFp, LOCK_UN);
+                        fclose($lockFp);
+                    }
+                    echo json_encode(['ok' => true, 'stale' => true, 'updatedAt' => $existing['updatedAt']]);
+                    exit;
+                }
+            }
+        }
+    }
+
+    $encoded = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+    if ($encoded === false) {
+        if ($lockFp !== false) {
+            flock($lockFp, LOCK_UN);
+            fclose($lockFp);
+        }
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'JSON encode failed']);
+        exit;
     }
 
     $tmpFile = $stateFile . '.tmp.' . getmypid();
