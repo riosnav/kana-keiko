@@ -876,6 +876,20 @@
   }
   .word-syl.done { color: var(--success); transform: translateY(-2px); }
   .word-syl.current { color: var(--accent); text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 3px; }
+  .word-kanji-badge {
+    display: inline-block;
+    font-family: var(--font-kana);
+    font-size: 1.15em;
+    font-weight: 700;
+    padding: 1px 7px;
+    margin: 0 3px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.06);
+    border: 1px solid var(--border);
+  }
+  [data-theme="dark"] .word-kanji-badge {
+    background: rgba(255, 255, 255, 0.09);
+  }
 
   .typing-input {
     width: 100%;

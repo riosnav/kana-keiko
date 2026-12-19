@@ -96,6 +96,7 @@ const state = {
     typingSubmode: 'char',
     wordsDifficulty: 'all',
     wordsAutoAdvance: true,
+    wordsShowKanji: true,
     listenStyle: 'table',
     listenSlow: false,
     drawGhost: true,
@@ -1924,8 +1925,21 @@ function renderTypingMode(main) {
         <input type="checkbox" id="chkWordsAutoAdvance" ${state.settings.wordsAutoAdvance ? 'checked' : ''}>
         <span>${t('wordsAutoAdvLabel')}</span>
       </label>
+      ${state.script !== 'katakana' ? `
+      <label class="btn auto-adv-label" for="chkWordsShowKanji" title="${t('wordsShowKanjiTitle')}">
+        <input type="checkbox" id="chkWordsShowKanji" ${state.settings.wordsShowKanji ? 'checked' : ''}>
+        <span>${t('wordsShowKanjiLabel')}</span>
+      </label>` : ''}
     `;
     stage.appendChild(acts);
+
+    const getWordKanjiBadge = () => (
+      state.settings.wordsShowKanji && word.kj
+        ? ` <span class="word-kanji-badge">${word.kj}</span>`
+        : ''
+    );
+    const renderWordOkTitle = () => `✓ ${word.kanaStr}${getWordKanjiBadge()} (${word.romajiStr}) = "${loc(word.m)}"`;
+    const renderWordRevealTitle = () => `${word.kanaStr}${getWordKanjiBadge()} = "${word.romajiStr}" (${loc(word.m)})`;
 
     const advanceToNextWord = () => {
       wordPlaySeq++;
@@ -1993,7 +2007,7 @@ function renderTypingMode(main) {
         inp.classList.add('ok');
         fb.className = 'feedback-box ok';
         fb.innerHTML = `
-          <div class="feedback-title">✓ ${word.kanaStr} (${word.romajiStr}) = "${loc(word.m)}"</div>
+          <div class="feedback-title">${renderWordOkTitle()}</div>
           <div class="feedback-sub">${state.settings.wordsAutoAdvance ? t('wordsOkSub') : t('wordsOkManualSub')}</div>
         `;
         if (state.settings.wordsAutoAdvance) {
@@ -2023,7 +2037,7 @@ function renderTypingMode(main) {
     document.getElementById('btnWordReveal').onclick = () => {
       session.revealedAnswer = true;
       fb.className = 'feedback-box hint';
-      fb.innerHTML = `<div class="feedback-title">${word.kanaStr} = "${word.romajiStr}" (${loc(word.m)})</div><div class="feedback-sub">${t('typingRevealSub')}</div>`;
+      fb.innerHTML = `<div class="feedback-title">${renderWordRevealTitle()}</div><div class="feedback-sub">${t('typingRevealSub')}</div>`;
       speakWord(word);
       inp.focus();
     };
@@ -2043,6 +2057,20 @@ function renderTypingMode(main) {
       }
       inp.focus();
     };
+    const chkKanji = document.getElementById('chkWordsShowKanji');
+    if (chkKanji) {
+      chkKanji.onchange = (e) => {
+        state.settings.wordsShowKanji = e.target.checked;
+        scheduleSave();
+        const titleEl = fb.querySelector('.feedback-title');
+        if (titleEl && session.answered) {
+          titleEl.innerHTML = renderWordOkTitle();
+        } else if (titleEl && session.revealedAnswer) {
+          titleEl.innerHTML = renderWordRevealTitle();
+        }
+        inp.focus();
+      };
+    }
     setTimeout(() => inp.focus(), 30);
   }
 }
