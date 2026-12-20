@@ -2437,6 +2437,86 @@ function renderDrawMode(main) {
   document.getElementById('btnDrawRevealMob').onclick = handleDrawReveal;
 }
 
+// --- HIRAGANA GLYPH VARIANTS (Handwritten vs. Printed, OS-independent inline SVG) ---
+const HIRAGANA_VARIANT_SHAPES = {
+  ki: {
+    leftLabel: 'exploreVarHand', rightLabel: 'exploreVarPrint', noteKey: 'exploreVarNoteKi',
+    left:  ['M 25 32 Q 48 30 72 25', 'M 22 49 Q 48 47 75 42', 'M 44 14 Q 51 35 60 57 Q 57 60 52 59', 'M 31 66 Q 26 76 37 82 Q 52 86 67 81'],
+    right: ['M 25 32 Q 48 30 72 25', 'M 22 49 Q 48 47 75 42', 'M 44 14 Q 52 38 64 62 Q 51 59 38 62 Q 26 67 31 77 Q 38 86 67 82'],
+  },
+  sa: {
+    leftLabel: 'exploreVarHand', rightLabel: 'exploreVarPrint', noteKey: 'exploreVarNoteSa',
+    left:  ['M 23 36 Q 49 34 76 28', 'M 45 15 Q 53 36 63 58 Q 60 61 54 60', 'M 30 66 Q 25 76 37 82 Q 53 86 68 81'],
+    right: ['M 23 36 Q 49 34 76 28', 'M 45 15 Q 54 38 65 62 Q 52 59 38 62 Q 26 67 31 77 Q 38 86 68 82'],
+  },
+  so: {
+    leftLabel: 'exploreVarSo1', rightLabel: 'exploreVarSo2', noteKey: 'exploreVarNoteSo',
+    left:  ['M 31 21 L 64 19 L 27 48 Q 52 44 74 44 Q 44 50 41 67 Q 40 82 65 82'],
+    right: ['M 38 18 L 57 25', 'M 25 46 Q 50 44 74 43 Q 44 50 41 67 Q 40 82 65 82'],
+  },
+  fu: {
+    leftLabel: 'exploreVarHand', rightLabel: 'exploreVarPrint', noteKey: 'exploreVarNoteFu',
+    left:  ['M 43 16 Q 51 20 57 25', 'M 46 37 Q 62 46 60 63 Q 58 76 47 79 Q 41 78 37 74', 'M 27 56 Q 21 67 20 77', 'M 72 52 Q 80 61 84 73'],
+    right: ['M 41 18 Q 52 21 55 28 Q 48 34 45 38 Q 62 47 60 64 Q 58 77 46 80 Q 40 79 36 74', 'M 26 56 Q 21 67 20 77', 'M 72 52 Q 80 61 84 73'],
+  },
+  ri: {
+    leftLabel: 'exploreVarHand', rightLabel: 'exploreVarPrint', noteKey: 'exploreVarNoteRi',
+    left:  ['M 34 20 Q 28 42 32 62 Q 36 59 41 52', 'M 66 17 Q 71 42 66 60 Q 60 76 44 85'],
+    right: ['M 31 20 Q 27 42 32 54 Q 38 40 50 24 Q 61 13 68 25 Q 73 43 66 64 Q 58 78 43 85'],
+  },
+};
+
+const HIRAGANA_VARIANT_MAP = {
+  ki: { base: 'ki', mark: '' },
+  gi: { base: 'ki', mark: 'dakuten' },
+  sa: { base: 'sa', mark: '' },
+  za: { base: 'sa', mark: 'dakuten' },
+  so: { base: 'so', mark: '' },
+  zo: { base: 'so', mark: 'dakuten' },
+  fu: { base: 'fu', mark: '' },
+  bu: { base: 'fu', mark: 'dakuten' },
+  pu: { base: 'fu', mark: 'handakuten' },
+  ri: { base: 'ri', mark: '' },
+};
+
+function renderVariantSvg(paths, mark) {
+  const pathTags = paths.map(d => `<path d="${d}"/>`).join('');
+  const body = mark
+    ? `<g transform="translate(-4 5) scale(0.9)">${pathTags}</g>`
+    : pathTags;
+  let markTag = '';
+  if (mark === 'dakuten') {
+    markTag = '<path d="M 79 13 L 86 22 M 89 9 L 96 18" stroke-width="6.2"/>';
+  } else if (mark === 'handakuten') {
+    markTag = '<circle cx="85" cy="18" r="6.5" stroke-width="5.5"/>';
+  }
+  return `<svg class="variant-svg" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}${markTag}</svg>`;
+}
+
+function buildExploreVariantsHtml(sel) {
+  if (!sel || sel.script !== 'hiragana') return '';
+  const ref = HIRAGANA_VARIANT_MAP[sel.id];
+  if (!ref) return '';
+  const def = HIRAGANA_VARIANT_SHAPES[ref.base];
+  if (!def) return '';
+  return `
+    <div class="info-block">
+      <div class="ib-label">${t('exploreVariantsLabel')}</div>
+      <div class="variant-pair">
+        <div class="variant-box">
+          ${renderVariantSvg(def.left, ref.mark)}
+          <div class="fb-label">${t(def.leftLabel)}</div>
+        </div>
+        <div class="variant-box">
+          ${renderVariantSvg(def.right, ref.mark)}
+          <div class="fb-label">${t(def.rightLabel)}</div>
+        </div>
+      </div>
+      <div class="variant-note">${t(def.noteKey)}</div>
+    </div>
+  `;
+}
+
 // --- MODE 6: EXPLORE ---
 function renderExploreMode(main) {
   const activeSc = state.script === 'mixed' ? session.exploreScript : state.script;
@@ -2574,6 +2654,8 @@ function renderExploreMode(main) {
         <div class="fb-label">${t('exploreSerif')}</div>
       </div>
     </div>
+
+    ${buildExploreVariantsHtml(sel)}
 
     <div class="twin-card" id="btnJumpTwin">
       <div>
