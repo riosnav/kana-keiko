@@ -1256,7 +1256,7 @@
     margin-top: 6px;
   }
   .variant-box {
-    background: var(--surface);
+    background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: 8px 6px 7px;
@@ -1264,6 +1264,12 @@
     flex-direction: column;
     align-items: center;
     gap: 3px;
+  }
+  .variant-box .fb-label {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    font-weight: 600;
+    margin-top: 2px;
   }
   .variant-svg {
     width: 52px;
