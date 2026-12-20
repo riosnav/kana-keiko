@@ -1274,21 +1274,26 @@ function buildInteractiveTables({ face, tableScript, onPick }) {
   const scriptLabel = face === 'kana' ? (tableScript === 'katakana' ? 'Katakana' : 'Hiragana') : 'Romaji';
 
   const wrapper = document.createElement('div');
-  wrapper.className = 'tables-container';
-
-  const topSplit = document.createElement('div');
-  topSplit.className = 'tables-split' + (showBasic && hasDakuten ? ' has-dakuten' : '');
+  const layoutClasses = ['tables-layout'];
+  if (showBasic) layoutClasses.push('has-basic');
+  if (hasDakuten) layoutClasses.push('has-dakuten');
+  if (hasYoon) layoutClasses.push('has-yoon');
+  wrapper.className = layoutClasses.join(' ');
 
   if (showBasic) {
-    topSplit.appendChild(create5ColTable(t('tblBasic', { s: scriptLabel }), ROW_DEFS.basic, 'basic', dataList, activeBaseSet, face, onPick));
+    const p = create5ColTable(t('tblBasic', { s: scriptLabel }), ROW_DEFS.basic, 'basic', dataList, activeBaseSet, face, onPick);
+    p.classList.add('panel-basic');
+    wrapper.appendChild(p);
   }
   if (hasDakuten) {
-    topSplit.appendChild(create5ColTable(t('tblDakuten', { s: scriptLabel }), ROW_DEFS.dakuten, 'dakuten', dataList, activeBaseSet, face, onPick));
+    const p = create5ColTable(t('tblDakuten', { s: scriptLabel }), ROW_DEFS.dakuten, 'dakuten', dataList, activeBaseSet, face, onPick);
+    p.classList.add('panel-dakuten');
+    wrapper.appendChild(p);
   }
-  if (showBasic || hasDakuten) wrapper.appendChild(topSplit);
-
   if (hasYoon) {
-    wrapper.appendChild(createYoonTable(t('tblYoon', { s: scriptLabel }), ROW_DEFS.yoon, dataList, activeBaseSet, face, onPick));
+    const p = createYoonTable(t('tblYoon', { s: scriptLabel }), ROW_DEFS.yoon, dataList, activeBaseSet, face, onPick);
+    p.classList.add('panel-yoon');
+    wrapper.appendChild(p);
   }
   return wrapper;
 }
